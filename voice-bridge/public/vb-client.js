@@ -42,12 +42,28 @@
     let initial = true;
     const parse = (fn) => (e) => fn && fn(JSON.parse(e.data));
     es.addEventListener('state', (e) => { const s = JSON.parse(e.data); on.state && on.state(s, initial); initial = false; });
-    for (const ev of ['message', 'speak', 'status', 'busy', 'session', 'speaker']) es.addEventListener(ev, parse(on[ev]));
+    for (const ev of ['message', 'speak', 'status', 'busy', 'session', 'speaker', 'show']) es.addEventListener(ev, parse(on[ev]));
     es.onopen = () => { initial = true; on.open && on.open(); };
     es.onerror = () => on.error && on.error();
     return es;
   };
   VB.claimSpeaker = (on) => VB.post('/api/speaker', { cid: VB.cid, on });
+
+  // ---------- zdjęcia dla agenta ----------
+  // Zmniejsza zdjęcie (dłuższy bok max 1568 px – tyle i tak analizuje Claude) i zapisuje jako JPG.
+  VB.prepareImage = async function (src, maxSide = 1568, quality = 0.85) {
+    const bmp = src instanceof HTMLCanvasElement ? src : await createImageBitmap(src);
+    const s = Math.min(1, maxSide / Math.max(bmp.width, bmp.height));
+    const c = document.createElement('canvas');
+    c.width = Math.round(bmp.width * s);
+    c.height = Math.round(bmp.height * s);
+    c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
+    return new Promise((resolve) => c.toBlob(resolve, 'image/jpeg', quality));
+  };
+  // Wysyła zdjęcie na PC -> { id, url }. id przekaż w "attachments" (/api/prompt) albo ?attach= (/api/voice).
+  VB.attach = async (blob) => (await VB.post('/api/attach', null, blob)).json();
+  // Pełny adres materiału pokazanego przez agenta (pliki z PC mają ścieżkę względną /f/...).
+  VB.absUrl = (u) => new URL(u, location.origin).toString();
 
   // ---------- tekst ----------
   VB.plain = (t) => (t || '').replace(/```[\s\S]*?```/g, ' (fragment kodu pominięty). ').replace(/[`*#>_]/g, '').replace(/\s+/g, ' ').trim();

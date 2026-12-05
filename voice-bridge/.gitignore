@@ -1,4 +1,5 @@
 config.json
 runtime/
 certs/
+data/
 node_modules/

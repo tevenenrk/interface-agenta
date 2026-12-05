@@ -50,12 +50,16 @@ function describeTool(block) {
  * Uruchom jedno polecenie. callbacks: onInit(sessionId), onTool(text), onText(text), onDone({text, sessionId, error})
  * Zwraca { kill() }.
  */
-function run({ cfg, prompt, cwd, resume, fork, systemPromptFile }, cb) {
+function run({ cfg, prompt, images = [], cwd, resume, fork, systemPromptFile, mcpConfig, allowedTools = [] }, cb) {
   const exe = resolveClaude(cfg);
   const args = ['-p', '--output-format', 'stream-json', '--verbose'];
+  // Ze zdjęciami wiadomość idzie jako JSON (obraz w treści wiadomości – Claude widzi go bezpośrednio).
+  if (images.length) args.push('--input-format', 'stream-json');
   if (cfg.permissionMode) args.push('--permission-mode', cfg.permissionMode);
   if (cfg.claudeModel) args.push('--model', cfg.claudeModel);
   if (systemPromptFile) args.push('--append-system-prompt-file', systemPromptFile);
+  if (mcpConfig) args.push('--mcp-config', mcpConfig);
+  if (allowedTools.length) args.push('--allowedTools', allowedTools.join(','));
   if (resume) {
     if (!UUID_RE.test(resume)) throw new Error('Nieprawidłowy identyfikator sesji');
     args.push('--resume', resume);
@@ -111,7 +115,15 @@ function run({ cfg, prompt, cwd, resume, fork, systemPromptFile }, cb) {
   });
 
   child.stdin.on('error', () => {});
-  child.stdin.end(prompt, 'utf8');
+  if (images.length) {
+    const content = [
+      ...images.map((im) => ({ type: 'image', source: { type: 'base64', media_type: im.mime, data: im.data } })),
+      { type: 'text', text: prompt },
+    ];
+    child.stdin.end(JSON.stringify({ type: 'user', message: { role: 'user', content } }) + '\n', 'utf8');
+  } else {
+    child.stdin.end(prompt, 'utf8');
+  }
 
   return {
     kill() {
@@ -122,4 +134,4 @@ function run({ cfg, prompt, cwd, resume, fork, systemPromptFile }, cb) {
   };
 }
 
-module.exports = { run, resolveClaude, UUID_RE };
+module.exports = { run, resolveClaude, spawnClaude, quoteCmdArg, UUID_RE };

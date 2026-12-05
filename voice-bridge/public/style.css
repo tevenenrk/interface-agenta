@@ -86,3 +86,13 @@ label.toggle { flex-direction: row; }
 
 .paircode { font: 700 34px/1.2 ui-monospace, Consolas, monospace; letter-spacing: 6px; color: var(--accent); }
 .pairchip { margin-left: 8px; color: var(--accent); }
+
+#tray { display: flex; align-items: center; gap: 12px; }
+.thumbs { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 6px; }
+.thumbs:empty { display: none; }
+.thumbs img { height: 72px; border-radius: 8px; border: 1px solid #333844; cursor: pointer; }
+.thumbs .th { position: relative; }
+.thumbs .th button { position: absolute; top: -8px; right: -8px; padding: 0 7px; border-radius: 50%; background: #000c; font-size: 14px; }
+.msg.show { border-color: #5a4636; background: #221d1a; }
+.msg.show img { max-width: 100%; max-height: 260px; border-radius: 8px; margin-top: 6px; display: block; }
+body.dragover main { outline: 3px dashed var(--accent); outline-offset: -8px; }

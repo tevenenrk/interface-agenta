@@ -18,6 +18,7 @@
     <div id="empty" class="empty">
       <h2>Jak to działa</h2>
       <p><b>Mów</b> — przytrzymaj <kbd>Spacja</kbd> albo kliknij mikrofon. Gemini zamieni mowę na tekst, a Claude Code wykona polecenie w kontekście Twojej sesji.</p>
+      <p><b>Pokaż</b> — załącz zdjęcie (📎, Ctrl+V albo przeciągnij), a potem powiedz, co Claude ma z nim zrobić.</p>
       <p><b>Słuchaj</b> — odpowiedzi Claude’a (także te z VS Code, jeśli zainstalowałeś hook) zostaną przeczytane głosem Gemini.</p>
       <p>Zaznacz dowolny fragment tekstu i naciśnij <b>🔊 Zaznaczenie</b>, żeby przeczytać tylko jego.</p>
     </div>
@@ -26,7 +27,13 @@
   <div id="statusbar"><span id="busy" hidden><span class="spinner"></span><span id="busyText">Claude pracuje…</span></span><span id="status"></span></div>
 
   <footer>
+    <div id="tray" hidden>
+      <div id="trayThumbs" class="thumbs"></div>
+      <span class="muted">📎 Zdjęcia zostaną wysłane z następnym poleceniem (tekstem albo głosem).</span>
+    </div>
     <div class="row">
+      <button id="btnAttach" title="Załącz zdjęcie (możesz też wkleić Ctrl+V albo przeciągnąć)">📎</button>
+      <input type="file" id="fileInput" accept="image/*" multiple hidden>
       <textarea id="input" rows="1" placeholder="Napisz albo powiedz polecenie dla Claude Code…"></textarea>
       <button id="btnSend" class="primary" title="Wyślij (Enter)">➤</button>
     </div>

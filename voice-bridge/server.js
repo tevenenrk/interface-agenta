@@ -15,6 +15,7 @@ const claude = require('./lib/claude');
 const speakable = require('./lib/speakable');
 const transcript = require('./lib/transcript');
 const certs = require('./lib/cert');
+const files = require('./lib/files');
 
 if (Number(process.versions.node.split('.')[0]) < 18) {
   console.error('Wymagany Node.js 18 lub nowszy.');
@@ -24,6 +25,16 @@ if (Number(process.versions.node.split('.')[0]) < 18) {
 let cfg = config.load();
 const PUBLIC = path.join(config.APP_DIR, 'public');
 const VOICE_PROMPT = path.join(config.APP_DIR, 'voice-prompt.txt');
+const DATA = path.join(config.APP_DIR, 'data');
+const UPLOADS = path.join(DATA, 'uploads');
+files.cleanupUploads(UPLOADS);
+
+// Narzędzie MCP "show" (wyświetlanie na Queście) – dostępne dla poleceń wysyłanych przez mostek.
+const MCP_CONFIG = path.join(DATA, 'mcp.json');
+fs.mkdirSync(DATA, { recursive: true });
+fs.writeFileSync(MCP_CONFIG, JSON.stringify({
+  mcpServers: { voicebridge: { command: process.execPath, args: [path.join(config.APP_DIR, 'mcp-display.js')] } },
+}, null, 2));
 
 // ---------- stan ----------
 const history = [];
@@ -119,17 +130,45 @@ function planRun() {
   return { resume: null, fork: false, cwd: newDir, label: `nowa sesja w ${newDir}` };
 }
 
-function startPrompt(text, source) {
+// Czy narzędzie "show" jest już zarejestrowane globalnie (install-hook.bat)? Wtedy nie dodajemy go drugi raz.
+function userHasDisplayMcp() {
+  try {
+    const j = JSON.parse(fs.readFileSync(path.join(os.homedir(), '.claude.json'), 'utf8'));
+    return !!(j.mcpServers && j.mcpServers.voicebridge);
+  } catch { return false; }
+}
+
+function loadAttachments(ids = []) {
+  const out = [];
+  for (const id of ids.slice(0, 10)) {
+    const e = files.get(String(id));
+    if (!e || !e.upload) throw Object.assign(new Error('Załącznik wygasł – wyślij zdjęcie ponownie.'), { code: 400 });
+    out.push({ id, url: `/f/${id}/${encodeURIComponent(e.name)}`, file: e.file, mime: e.mime });
+  }
+  return out;
+}
+
+function startPrompt(text, source, attachmentIds = []) {
   if (busy) throw Object.assign(new Error('Claude jeszcze pracuje – poczekaj albo naciśnij Stop.'), { code: 409 });
+  const atts = loadAttachments(attachmentIds);
+  if (!text && atts.length) text = atts.length > 1 ? 'Spójrz na załączone zdjęcia.' : 'Spójrz na załączone zdjęcie.';
+  if (!text) throw Object.assign(new Error('Pusty tekst'), { code: 400 });
   const plan = planRun();
   if (!dirOk(plan.cwd)) throw new Error(`Katalog nie istnieje: ${plan.cwd}`);
-  addMessage({ role: 'user', source, text });
+  addMessage({ role: 'user', source, text, images: atts.map((a) => a.url) });
+  // Ścieżki plików w treści – żeby Claude mógł później wrócić do zdjęcia (np. skopiować je do projektu).
+  const prompt = atts.length ? `${text}\n\n[Załączone zdjęcia, zapisane też na dysku: ${atts.map((a) => a.file).join(', ')}]` : text;
+  const images = atts.map((a) => ({ mime: a.mime, data: fs.readFileSync(a.file).toString('base64') }));
   status(`Claude: ${plan.label}`);
   const mode = cfg.contextMode;
   busy = { prompt: text, startedAt: Date.now() };
   broadcast('busy', { busy: true, prompt: text });
   busy.handle = claude.run(
-    { cfg, prompt: text, cwd: plan.cwd, resume: plan.resume, fork: plan.fork, systemPromptFile: fs.existsSync(VOICE_PROMPT) ? VOICE_PROMPT : null },
+    {
+      cfg, prompt, images, cwd: plan.cwd, resume: plan.resume, fork: plan.fork,
+      systemPromptFile: fs.existsSync(VOICE_PROMPT) ? VOICE_PROMPT : null,
+      mcpConfig: userHasDisplayMcp() ? null : MCP_CONFIG, allowedTools: ['mcp__voicebridge__show'],
+    },
     {
       onInit(sessionId) {
         if (!voiceSession || voiceSession.sessionId !== sessionId || plan.fork) {
@@ -180,6 +219,33 @@ async function handleHook(input) {
   if (!reply.trim()) return;
   if (prompt) addMessage({ role: 'user', source: 'vscode', text: prompt });
   await deliverAssistant(reply, { source: 'vscode', sessionId });
+}
+
+// ---------- agent pokazuje coś na Queście (narzędzie MCP "show") ----------
+async function showItem({ url: link, path: file, title }) {
+  let item;
+  if (file) {
+    const abs = path.resolve(String(file));
+    if (!fs.existsSync(abs) || !fs.statSync(abs).isFile()) throw Object.assign(new Error(`Nie ma takiego pliku: ${abs}`), { code: 400 });
+    const reg = files.register(abs);
+    item = { url: reg.url, kind: files.kindOf(abs), title: title || path.basename(abs) };
+  } else if (link && /^https?:\/\//i.test(String(link))) {
+    let u = new URL(String(link));
+    let note = '';
+    if (/^(localhost|127\.0\.0\.1|\[::1\])$/i.test(u.hostname) && lanIps()[0]) {
+      // Quest nie widzi "localhost" komputera – podstaw adres IP PC w sieci lokalnej
+      u.hostname = lanIps()[0];
+      note = 'Adres localhost zamieniono na IP komputera – serwer musi nasłuchiwać na 0.0.0.0.';
+    }
+    const kind = files.kindOf(u.toString());
+    item = { url: u.toString(), kind: kind === 'file' ? 'web' : kind, title: title || u.hostname, note };
+  } else {
+    throw Object.assign(new Error('Podaj "url" (http/https) albo "path" (plik na tym komputerze).'), { code: 400 });
+  }
+  addMessage({ role: 'show', ...item });
+  broadcast('show', item);
+  status(`📺 Pokazuję: ${item.title}`);
+  return { ok: true, ...item, viewers: clients.size };
 }
 
 // ---------- urządzenie czytające i parowanie ----------
@@ -287,10 +353,20 @@ async function api(req, res, url) {
     return;
   }
   if (p === '/api/prompt') {
-    const { text, source } = await readJson(req);
-    if (!text || !String(text).trim()) return send(res, 400, { error: 'Pusty tekst' });
-    startPrompt(String(text).trim(), source === 'voice' ? 'voice' : 'text');
+    const { text, source, attachments } = await readJson(req);
+    startPrompt(String(text || '').trim(), source === 'voice' ? 'voice' : 'text', Array.isArray(attachments) ? attachments : []);
     return send(res, 202, { ok: true });
+  }
+  if (p === '/api/attach') {
+    // zdjęcie z urządzenia (body: JPG/PNG/WEBP) -> { id, url }; trafi do Claude'a z następnym poleceniem
+    const buf = await readBody(req, 15 * 1024 * 1024);
+    const mime = String(req.headers['content-type'] || '').split(';')[0].trim();
+    const up = files.saveUpload(UPLOADS, buf, mime);
+    return send(res, 200, { id: up.id, url: up.url });
+  }
+  if (p === '/api/show') {
+    const item = await showItem(await readJson(req));
+    return send(res, 200, item);
   }
   if (p === '/api/stop') {
     if (busy && busy.handle) busy.handle.kill();
@@ -306,10 +382,11 @@ async function api(req, res, url) {
     const wav = await readBody(req);
     const text = (await gemini.transcribe(wav, cfg, config.geminiKey(cfg))).trim();
     if (!text) return send(res, 200, { text: '', sent: false });
+    const attach = (url.searchParams.get('attach') || '').split(',').filter(Boolean);
     try {
-      startPrompt(text, 'voice');
+      startPrompt(text, 'voice', attach);
     } catch (e) {
-      return send(res, e.code === 409 ? 409 : 500, { error: e.message, text, sent: false });
+      return send(res, e.code === 409 || e.code === 400 ? e.code : 500, { error: e.message, text, sent: false });
     }
     return send(res, 202, { text, sent: true });
   }
@@ -348,13 +425,15 @@ async function handler(req, res) {
   const url = new URL(req.url, 'http://x');
   try {
     if (url.pathname.startsWith('/api/')) return await api(req, res, url);
+    const fm = /^\/f\/([0-9a-f]{32})(\/|$)/.exec(url.pathname);
+    if (fm) return files.serve(req, res, fm[1]);
     const isQuest = /OculusBrowser|Quest/i.test(req.headers['user-agent'] || '');
     let file = url.pathname === '/' ? (isQuest ? '/quest.html' : '/index.html') : url.pathname;
     file = path.normalize(path.join(PUBLIC, file));
     if (!file.startsWith(PUBLIC) || !fs.existsSync(file) || !fs.statSync(file).isFile()) return send(res, 404, 'Not found', 'text/plain');
     send(res, 200, fs.readFileSync(file), MIME[path.extname(file)] || 'application/octet-stream');
   } catch (e) {
-    const code = e.code === 409 || e.code === 413 ? e.code : e instanceof gemini.GeminiError ? 502 : 500;
+    const code = [400, 409, 413, 415].includes(e.code) ? e.code : e instanceof gemini.GeminiError ? 502 : 500;
     console.error(`[${code}] ${url.pathname}: ${e.message}`);
     if (!res.headersSent) send(res, code, { error: e.message });
   }

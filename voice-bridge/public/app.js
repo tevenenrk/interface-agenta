@@ -33,8 +33,9 @@ function mdLite(text) {
 }
 const WHO = {
   'user:voice': 'Ty 🎤', 'user:text': 'Ty ⌨', 'user:vscode': 'Ty (VS Code)',
-  'assistant:claude': 'Claude', 'assistant:vscode': 'Claude (VS Code)',
+  'assistant:claude': 'Claude', 'assistant:vscode': 'Claude (VS Code)', 'show:undefined': '📺 Claude pokazuje',
 };
+const KIND = { image: 'obraz', pdf: 'PDF', video: 'wideo', web: 'strona', file: 'plik' };
 
 function renderMsg(m) {
   $('#empty') && $('#empty').remove();
@@ -43,6 +44,13 @@ function renderMsg(m) {
   const time = new Date(m.ts).toLocaleTimeString('pl-PL', { hour: '2-digit', minute: '2-digit' });
   el.innerHTML = `<div class="meta"><b>${WHO[`${m.role}:${m.source}`] || (m.role === 'error' ? 'Błąd' : m.role)}</b><span>${time}</span></div><div class="body"></div>`;
   el.querySelector('.body').innerHTML = mdLite(m.text || '');
+  if (m.images && m.images.length) {
+    el.insertAdjacentHTML('beforeend', `<div class="thumbs">${m.images.map((u) => `<a href="${esc(u)}" target="_blank"><img src="${esc(u)}" alt=""></a>`).join('')}</div>`);
+  }
+  if (m.role === 'show') {
+    el.querySelector('.body').innerHTML = `<a href="${esc(VB.absUrl(m.url))}" target="_blank">${esc(m.title || m.url)}</a> <span class="muted">(${KIND[m.kind] || m.kind})${m.note ? ' · ' + esc(m.note) : ''}</span>` +
+      (m.kind === 'image' ? `<a href="${esc(m.url)}" target="_blank"><img src="${esc(m.url)}" alt=""></a>` : '');
+  }
   if (m.role === 'assistant') {
     if ((m.text || '').length > 700) {
       el.classList.add('collapsed');
@@ -136,6 +144,7 @@ VB.connect({
     busy(d) { S.busy = d.busy ? { startedAt: Date.now(), prompt: d.prompt } : null; setBusy(d.busy); },
     session(d) { Object.assign(S, d); renderCtx(); },
     speaker(d) { S.speakerId = d.speakerId; renderSpeaker(); },
+    show(item) { setStatus(`📺 Claude pokazuje: ${item.title}`); },
     open() { $('#conn').classList.add('on'); },
     error() {
       $('#conn').classList.remove('on');
@@ -147,9 +156,11 @@ VB.connect({
 // ---------- wysyłanie ----------
 async function sendPrompt(text, source) {
   text = (text || '').trim();
-  if (!text) return;
+  if (!text && !pending.length) return;
   try {
-    await VB.post('/api/prompt', { text, source });
+    await VB.post('/api/prompt', { text, source, attachments: pending.map((p) => p.id) });
+    pending = [];
+    renderTray();
     $('#input').value = '';
     autoGrow();
   } catch (e) {
@@ -164,6 +175,37 @@ $('#input').addEventListener('keydown', (e) => {
 function autoGrow() { const t = $('#input'); t.style.height = 'auto'; t.style.height = Math.min(t.scrollHeight, 160) + 'px'; }
 $('#input').addEventListener('input', autoGrow);
 $('#btnStop').onclick = () => VB.post('/api/stop').catch((e) => setStatus(e.message, 'error'));
+
+// ---------- zdjęcia dla Claude'a: 📎, Ctrl+V, przeciągnij i upuść ----------
+let pending = []; // [{ id, url }] – dołączane do następnego polecenia
+function renderTray() {
+  $('#tray').hidden = !pending.length;
+  $('#trayThumbs').innerHTML = pending.map((p, i) => `<span class="th"><img src="${esc(p.url)}" alt=""><button data-i="${i}" title="Usuń">×</button></span>`).join('');
+}
+$('#trayThumbs').onclick = (e) => {
+  if (e.target.dataset.i != null) { pending.splice(Number(e.target.dataset.i), 1); renderTray(); }
+};
+async function addImages(list) {
+  const imgs = [...list].filter((f) => f && f.type && f.type.startsWith('image/')).slice(0, 6);
+  if (!imgs.length) return;
+  setStatus('Wysyłam zdjęcie na mostek…');
+  try {
+    for (const f of imgs) pending.push(await VB.attach(await VB.prepareImage(f)));
+    renderTray();
+    setStatus('Zdjęcie dołączone — napisz albo powiedz, co Claude ma z nim zrobić.');
+  } catch (e) {
+    setStatus(`Zdjęcie: ${e.message}`, 'error');
+  }
+}
+$('#btnAttach').onclick = () => $('#fileInput').click();
+$('#fileInput').onchange = (e) => { addImages(e.target.files); e.target.value = ''; };
+document.addEventListener('paste', (e) => {
+  const items = [...(e.clipboardData ? e.clipboardData.files : [])];
+  if (items.length) { e.preventDefault(); addImages(items); }
+});
+document.addEventListener('dragover', (e) => { e.preventDefault(); document.body.classList.add('dragover'); });
+document.addEventListener('dragleave', (e) => { if (!e.relatedTarget) document.body.classList.remove('dragover'); });
+document.addEventListener('drop', (e) => { e.preventDefault(); document.body.classList.remove('dragover'); addImages(e.dataTransfer.files); });
 
 // ---------- czytanie ----------
 const speaker = new VB.Speaker({

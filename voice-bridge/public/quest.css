@@ -57,7 +57,33 @@ summary { cursor: pointer; color: var(--muted); padding: 6px 0; }
 .talk.wait { background: var(--blue); border-color: var(--blue); color: #fff; }
 .side { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; width: 46%; }
 .side button { font-size: 20px; padding: 12px; }
-.side #btnXR { grid-column: span 2; }
+.side #btnStop { grid-column: span 2; }
 
-#debugBox { display: flex; flex-wrap: wrap; gap: 12px; padding: 12px; }
-#debugBox canvas { max-width: 100%; border: 1px solid #333; }
+.content { flex: 1; display: flex; gap: 18px; min-height: 0; }
+.content .exchange { flex: 1; }
+aside { width: 34%; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; }
+.show { background: var(--panel); border: 2px solid #2f3540; border-radius: 18px; padding: 12px 14px; display: flex; flex-direction: column; gap: 8px; }
+.show.new { border-color: var(--accent); }
+.show .t { font-size: 19px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.show .k { font-size: 15px; color: var(--muted); }
+.show img { width: 100%; max-height: 220px; object-fit: contain; border-radius: 10px; background: #0e1014; }
+.show button { font-size: 19px; padding: 10px 14px; }
+
+.thumbs { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
+.thumbs:empty { display: none; }
+.thumbs img { height: 90px; border-radius: 10px; }
+.thumbs .th { position: relative; }
+.thumbs .th button { position: absolute; top: -8px; right: -8px; padding: 0 9px; font-size: 18px; border-radius: 50%; background: #000c; }
+
+#tray { display: flex; align-items: center; gap: 16px; background: #2a2420; border: 2px solid var(--accent); border-radius: 18px; padding: 10px 16px; margin-top: 12px; }
+#tray .thumbs { margin: 0; }
+#tray .traytext { flex: 1; font-size: 19px; }
+#tray button { font-size: 18px; padding: 10px 14px; }
+
+dialog { background: var(--panel); color: var(--text); border: 2px solid #3a404c; border-radius: 24px; width: min(980px, 96vw); padding: 22px; }
+dialog::backdrop { background: rgba(0, 0, 0, .7); }
+dialog h2 { margin: 0 0 12px; }
+dialog video, .preview img { width: 100%; max-height: 60vh; object-fit: contain; border-radius: 14px; background: #000; }
+.preview { display: flex; gap: 10px; flex-wrap: wrap; justify-content: center; }
+.preview.multi img { width: auto; height: 220px; }
+.row { display: flex; gap: 12px; flex-wrap: wrap; margin-top: 14px; justify-content: flex-end; }

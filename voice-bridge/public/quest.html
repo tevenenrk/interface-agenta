@@ -41,13 +41,25 @@
       <button id="btnRead" class="chip" title="Czy ten Quest czyta odpowiedzi na głos">🔊 Czyta Quest</button>
     </header>
 
-    <div class="exchange">
-      <div class="you"><div class="lbl">Ty</div><div id="qUser" class="muted">—</div></div>
-      <div class="claude">
-        <div class="lbl">Claude</div>
-        <div id="qSpeak" class="big">Przytrzymaj przycisk poniżej i powiedz, co ma zrobić Claude.</div>
-        <details id="qFullBox" hidden><summary>Pełna odpowiedź</summary><div id="qFull"></div></details>
+    <div class="content">
+      <div class="exchange">
+        <div class="you"><div class="lbl">Ty</div><div id="qUser" class="muted">—</div><div id="qUserImgs" class="thumbs"></div></div>
+        <div class="claude">
+          <div class="lbl">Claude</div>
+          <div id="qSpeak" class="big">Przytrzymaj przycisk poniżej i powiedz, co ma zrobić Claude.</div>
+          <details id="qFullBox" hidden><summary>Pełna odpowiedź</summary><div id="qFull"></div></details>
+        </div>
       </div>
+      <aside id="shownBox" hidden>
+        <div class="lbl">Claude pokazuje</div>
+        <div id="shown"></div>
+      </aside>
+    </div>
+
+    <div id="tray" hidden>
+      <div id="trayThumbs" class="thumbs"></div>
+      <div class="traytext">📎 <b id="trayCount"></b> — teraz powiedz, co Claude ma z tym zrobić.</div>
+      <button id="btnSendPhotos">Wyślij bez opisu</button>
     </div>
 
     <div id="qStatus" class="status"></div>
@@ -55,15 +67,30 @@
     <div class="bar">
       <button id="btnTalk" class="talk"><span class="ico">🎤</span><span id="talkLabel">Przytrzymaj i mów</span></button>
       <div class="side">
-        <button id="btnXR" class="primary" hidden>🥽 Tryb MR (passthrough)</button>
+        <button id="btnCamera">📷 Zrób zdjęcie</button>
+        <button id="btnGallery">🖼 Z galerii</button>
         <button id="btnRepeat">↻ Powtórz</button>
         <button id="btnHush">🔇 Cisza</button>
         <button id="btnStop" disabled>■ Przerwij Claude’a</button>
       </div>
     </div>
+    <input type="file" id="fileInput" accept="image/*" multiple hidden>
   </section>
 
-  <div id="debugBox"></div>
+  <!-- Zdjęcie: podgląd i potwierdzenie przed wysłaniem -->
+  <dialog id="photoDlg">
+    <h2 id="photoTitle">Zdjęcie dla Claude’a</h2>
+    <video id="camVideo" autoplay playsinline muted hidden></video>
+    <div id="photoPreview" class="preview"></div>
+    <p id="photoMsg" class="muted"></p>
+    <div class="row">
+      <button id="btnShoot" class="primary" hidden>📸 Zrób zdjęcie</button>
+      <button id="btnRetake" hidden>↺ Jeszcze raz</button>
+      <button id="btnConfirm" class="primary" hidden>✓ Wyślij do Claude’a</button>
+      <button id="btnCancel">✕ Anuluj</button>
+    </div>
+  </dialog>
+
   <script src="vb-client.js"></script>
   <script src="quest.js"></script>
 </body>

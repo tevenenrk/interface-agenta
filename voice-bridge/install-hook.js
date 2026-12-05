@@ -43,4 +43,21 @@ if (!Object.keys(settings.hooks).length) delete settings.hooks;
 
 fs.writeFileSync(settingsPath, JSON.stringify(settings, null, 2) + '\n', 'utf8');
 console.log(uninstall ? 'Hook Voice Bridge usunięty.' : `Hook Voice Bridge zainstalowany w ${settingsPath}:\n  ${command}`);
+
+// Narzędzie MCP "show" (wyświetlanie na Meta Quest) także dla sesji w VS Code / terminalu.
+const { spawnSync } = require('child_process');
+const { resolveClaude, quoteCmdArg } = require('./lib/claude');
+function claudeCli(args) {
+  const exe = resolveClaude({});
+  const win = process.platform === 'win32' && !/\.exe$/i.test(exe);
+  const r = win
+    ? spawnSync([exe, ...args].map(quoteCmdArg).join(' '), { shell: true, encoding: 'utf8' })
+    : spawnSync(exe, args, { encoding: 'utf8' });
+  return r.status === 0;
+}
+claudeCli(['mcp', 'remove', '--scope', 'user', 'voicebridge']);
+if (!uninstall) {
+  const ok = claudeCli(['mcp', 'add', '--scope', 'user', 'voicebridge', '--', fwd(process.execPath), fwd(path.join(__dirname, 'mcp-display.js'))]);
+  console.log(ok ? 'Narzędzie "show" (wyświetlanie na Quest) dodane do Claude Code.' : 'Uwaga: nie udało się dodać narzędzia "show" (claude mcp add) – działa ono i tak w poleceniach głosowych.');
+}
 console.log('Zrestartuj Claude Code w VS Code (Developer: Reload Window), żeby wczytał zmianę.');
