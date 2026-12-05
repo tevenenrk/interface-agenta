@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#14161a">
+  <title>Voice Bridge · Quest</title>
+  <link rel="stylesheet" href="quest.css">
+</head>
+<body>
+  <!-- 1. Parowanie (tylko za pierwszym razem) -->
+  <section id="pairScreen" class="screen" hidden>
+    <h1>Połącz z komputerem</h1>
+    <p>Wpisz 6-cyfrowy kod parowania z okna Voice Bridge na PC.</p>
+    <div id="pairDisplay" class="pairdisplay">______</div>
+    <div class="keypad" id="keypad">
+      <button>1</button><button>2</button><button>3</button>
+      <button>4</button><button>5</button><button>6</button>
+      <button>7</button><button>8</button><button>9</button>
+      <button data-k="del">⌫</button><button>0</button><button data-k="ok" class="primary">OK</button>
+    </div>
+    <p id="pairError" class="error"></p>
+  </section>
+
+  <!-- 2. Start: jeden gest włącza mikrofon i dźwięk (wymóg przeglądarki) -->
+  <section id="startScreen" class="screen" hidden>
+    <h1>Voice Bridge</h1>
+    <p>Rozmawiasz z Claude Code na komputerze. Gemini zamienia mowę na tekst i czyta odpowiedzi.</p>
+    <button id="btnStart" class="primary huge">Dotknij, aby zacząć</button>
+    <p class="muted">Przeglądarka zapyta o dostęp do mikrofonu — zezwól.</p>
+    <p id="startError" class="error"></p>
+  </section>
+
+  <!-- 3. Rozmowa -->
+  <section id="main" hidden>
+    <header>
+      <span id="conn" class="dot"></span>
+      <b>Voice Bridge</b>
+      <span id="ctx" class="muted"></span>
+      <span class="spacer"></span>
+      <button id="btnRead" class="chip" title="Czy ten Quest czyta odpowiedzi na głos">🔊 Czyta Quest</button>
+    </header>
+
+    <div class="exchange">
+      <div class="you"><div class="lbl">Ty</div><div id="qUser" class="muted">—</div></div>
+      <div class="claude">
+        <div class="lbl">Claude</div>
+        <div id="qSpeak" class="big">Przytrzymaj przycisk poniżej i powiedz, co ma zrobić Claude.</div>
+        <details id="qFullBox" hidden><summary>Pełna odpowiedź</summary><div id="qFull"></div></details>
+      </div>
+    </div>
+
+    <div id="qStatus" class="status"></div>
+
+    <div class="bar">
+      <button id="btnTalk" class="talk"><span class="ico">🎤</span><span id="talkLabel">Przytrzymaj i mów</span></button>
+      <div class="side">
+        <button id="btnXR" class="primary" hidden>🥽 Tryb MR (passthrough)</button>
+        <button id="btnRepeat">↻ Powtórz</button>
+        <button id="btnHush">🔇 Cisza</button>
+        <button id="btnStop" disabled>■ Przerwij Claude’a</button>
+      </div>
+    </div>
+  </section>
+
+  <div id="debugBox"></div>
+  <script src="vb-client.js"></script>
+  <script src="quest.js"></script>
+</body>
+</html>

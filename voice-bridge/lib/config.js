@@ -27,8 +27,9 @@ const DEFAULTS = {
   contextMode: 'fork-latest', // fork-latest | same-session | new
   projectDir: '',             // katalog dla nowych sesji (gdy brak sesji z VS Code)
   forwardHookMessages: true,  // odpowiedzi z VS Code / Remote Control -> panel głosowy
-  // Telefon (krok 2): HTTPS w sieci lokalnej, certyfikat z scripts/make-cert.ps1
-  phone: { enabled: false, httpsPort: 8766, pfxPath: 'certs/bridge.pfx', pfxPassphrase: 'voicebridge' },
+  // Meta Quest / telefon: HTTPS w sieci lokalnej (start-quest.bat albo node server.js --quest).
+  // Certyfikat tworzy się sam w folderze certs/.
+  phone: { enabled: false, httpsPort: 8766 },
 };
 
 function load() {

@@ -1,7 +1,7 @@
 'use strict';
 // Gemini jako interfejs głosowy: mowa->tekst, przeróbka odpowiedzi na wypowiedź, tekst->mowa.
 // Tylko wbudowany fetch (Node 18+), bez zależności.
-const API = 'https://generativelanguage.googleapis.com/v1beta/models';
+const API = process.env.GEMINI_API_BASE || 'https://generativelanguage.googleapis.com/v1beta/models';
 const workingModel = {}; // zapamiętany działający model per lista
 
 class GeminiError extends Error {}

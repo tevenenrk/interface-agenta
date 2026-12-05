@@ -7,12 +7,14 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { spawn } = require('child_process');
+const crypto = require('crypto');
 
 const config = require('./lib/config');
 const gemini = require('./lib/gemini');
 const claude = require('./lib/claude');
 const speakable = require('./lib/speakable');
 const transcript = require('./lib/transcript');
+const certs = require('./lib/cert');
 
 if (Number(process.versions.node.split('.')[0]) < 18) {
   console.error('Wymagany Node.js 18 lub nowszy.');
@@ -30,6 +32,13 @@ let busy = null;          // { handle, prompt, startedAt, sessionId }
 let voiceSession = null;  // { sessionId, cwd, since, mode }
 let lastHook = null;      // { sessionId, cwd, ts }
 let seq = 0;
+let speakerId = null;     // które urządzenie czyta odpowiedzi na głos (tylko jedno naraz)
+const conns = new Map();  // res -> { cid, claim }
+let pair = newPairCode(); // kod parowania dla Questa / telefonu
+
+function newPairCode() {
+  return { code: String(crypto.randomInt(0, 1000000)).padStart(6, '0'), fails: 0 };
+}
 
 function broadcast(type, data) {
   const payload = `event: ${type}\ndata: ${JSON.stringify(data)}\n\n`;
@@ -54,6 +63,8 @@ function publicState() {
   return {
     busy: busy ? { prompt: busy.prompt, startedAt: busy.startedAt } : null,
     voiceSession,
+    speakerId,
+    pairCode: phoneActive ? pair.code : null,
     lastHook,
     settings: {
       hasGeminiKey: !!key,
@@ -171,6 +182,37 @@ async function handleHook(input) {
   await deliverAssistant(reply, { source: 'vscode', sessionId });
 }
 
+// ---------- urządzenie czytające i parowanie ----------
+function setSpeaker(cid) {
+  if (speakerId === cid) return;
+  speakerId = cid;
+  broadcast('speaker', { speakerId });
+}
+
+function releaseSpeakerIfGone(cid) {
+  if (speakerId !== cid) return;
+  const conn = [...conns.values()];
+  if (conn.some((c) => c.cid === cid)) return; // wróciło (np. Quest się wybudził)
+  const next = conn.find((c) => c.cid && c.claim !== 'none');
+  setSpeaker(next ? next.cid : null);
+}
+
+async function handlePair(req, res) {
+  const { code } = await readJson(req);
+  if (!phoneActive) return send(res, 403, { error: 'Parowanie jest wyłączone – uruchom mostek przez start-quest.bat.' });
+  if (String(code || '').trim() === pair.code) {
+    console.log(`[parowanie] Sparowano urządzenie ${req.socket.remoteAddress}`);
+    return send(res, 200, { token: cfg.token });
+  }
+  await new Promise((r) => setTimeout(r, 600));
+  if (++pair.fails >= 5) {
+    pair = newPairCode();
+    console.log(`[parowanie] Za dużo błędnych prób – nowy kod: ${pair.code}`);
+    broadcast('state', publicState());
+  }
+  return send(res, 403, { error: 'Zły kod parowania (sprawdź okno serwera na PC).' });
+}
+
 // ---------- HTTP ----------
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json', '.svg': 'image/svg+xml', '.webmanifest': 'application/manifest+json' };
 
@@ -209,20 +251,35 @@ async function api(req, res, url) {
   res.setHeader('access-control-allow-private-network', 'true');
   res.setHeader('vary', 'origin');
   if (req.method === 'OPTIONS') { res.writeHead(204); return res.end(); }
+  if (p === '/api/pair' && req.method === 'POST') return handlePair(req, res);
   const token = req.headers['x-token'] || url.searchParams.get('t');
   if (token !== cfg.token) return send(res, 401, { error: 'Zły lub brak tokenu – otwórz adres z ?t=TOKEN (pokazany w oknie serwera).' });
 
   if (p === '/api/events') {
     res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store', connection: 'keep-alive', 'x-accel-buffering': 'no' });
+    const cid = /^[\w-]{4,40}$/.test(url.searchParams.get('cid') || '') ? url.searchParams.get('cid') : null;
+    const claim = url.searchParams.get('claim') || 'auto';
+    if (cid && (claim === 'force' || (claim === 'auto' && !speakerId))) setSpeaker(cid);
     res.write(`event: state\ndata: ${JSON.stringify(publicState())}\n\n`);
     clients.add(res);
-    req.on('close', () => clients.delete(res));
+    conns.set(res, { cid, claim });
+    req.on('close', () => {
+      clients.delete(res);
+      conns.delete(res);
+      if (cid && cid === speakerId) setTimeout(() => releaseSpeakerIfGone(cid), 8000);
+    });
     return;
   }
   if (p === '/api/state') return send(res, 200, publicState());
 
   if (req.method !== 'POST') return send(res, 405, { error: 'POST' });
 
+  if (p === '/api/speaker') {
+    const { cid, on } = await readJson(req);
+    if (on) setSpeaker(cid);
+    else if (speakerId === cid) setSpeaker(null);
+    return send(res, 200, { speakerId });
+  }
   if (p === '/api/hook') {
     const input = await readJson(req);
     send(res, 200, { ok: true });
@@ -249,7 +306,11 @@ async function api(req, res, url) {
     const wav = await readBody(req);
     const text = (await gemini.transcribe(wav, cfg, config.geminiKey(cfg))).trim();
     if (!text) return send(res, 200, { text: '', sent: false });
-    startPrompt(text, 'voice');
+    try {
+      startPrompt(text, 'voice');
+    } catch (e) {
+      return send(res, e.code === 409 ? 409 : 500, { error: e.message, text, sent: false });
+    }
     return send(res, 202, { text, sent: true });
   }
   if (p === '/api/tts') {
@@ -287,7 +348,8 @@ async function handler(req, res) {
   const url = new URL(req.url, 'http://x');
   try {
     if (url.pathname.startsWith('/api/')) return await api(req, res, url);
-    let file = url.pathname === '/' ? '/index.html' : url.pathname;
+    const isQuest = /OculusBrowser|Quest/i.test(req.headers['user-agent'] || '');
+    let file = url.pathname === '/' ? (isQuest ? '/quest.html' : '/index.html') : url.pathname;
     file = path.normalize(path.join(PUBLIC, file));
     if (!file.startsWith(PUBLIC) || !fs.existsSync(file) || !fs.statSync(file).isFile()) return send(res, 404, 'Not found', 'text/plain');
     send(res, 200, fs.readFileSync(file), MIME[path.extname(file)] || 'application/octet-stream');
@@ -301,15 +363,16 @@ async function handler(req, res) {
 function lanIps() {
   const out = [];
   for (const list of Object.values(os.networkInterfaces())) {
-    for (const a of list || []) if (a.family === 'IPv4' && !a.internal) out.push(a.address);
+    for (const a of list || []) if ((a.family === 'IPv4' || a.family === 4) && !a.internal && !a.address.startsWith('169.254.')) out.push(a.address);
   }
-  return out;
+  // typowe sieci domowe na początek (pomijamy kolejność adapterów wirtualnych)
+  return out.sort((a, b) => Number(!a.startsWith('192.168.')) - Number(!b.startsWith('192.168.')));
 }
 
 let phoneActive = false;
 function phoneUrls() {
   if (!phoneActive) return [];
-  return lanIps().map((ip) => `https://${ip}:${cfg.phone.httpsPort}/?t=${cfg.token}`);
+  return lanIps().map((ip) => `https://${ip}:${cfg.phone.httpsPort}`);
 }
 
 const localUrl = `http://localhost:${cfg.port}/?t=${cfg.token}`;
@@ -329,20 +392,19 @@ http.createServer(handler).listen(cfg.port, '127.0.0.1', () => {
   process.exit(1);
 });
 
-if (cfg.phone && cfg.phone.enabled) {
-  const pfx = path.resolve(config.APP_DIR, cfg.phone.pfxPath);
-  if (!fs.existsSync(pfx)) {
-    console.log(`   [telefon] Brak certyfikatu ${pfx} – uruchom scripts\\make-cert.bat`);
-  } else {
-    https.createServer({ pfx: fs.readFileSync(pfx), passphrase: cfg.phone.pfxPassphrase }, handler)
-      .listen(cfg.phone.httpsPort, '0.0.0.0', () => {
-        phoneActive = true;
-        console.log('   [telefon] Otwórz na telefonie (ta sama sieć Wi-Fi):');
-        for (const u of phoneUrls()) console.log(`             ${u}`);
-        console.log('             (ostrzeżenie o certyfikacie: Zaawansowane -> Przejdź dalej)');
-      })
-      .on('error', (e) => console.error('[telefon]', e.message));
-  }
+if (process.argv.includes('--quest') || (cfg.phone && cfg.phone.enabled)) {
+  const ips = lanIps();
+  const creds = certs.ensureCert(path.join(config.APP_DIR, 'certs'), { hostnames: [os.hostname()], ips });
+  https.createServer(creds, handler)
+    .listen(cfg.phone.httpsPort, '0.0.0.0', () => {
+      phoneActive = true;
+      console.log('   [Quest] Otwórz w przeglądarce Meta Quest (ta sama sieć Wi-Fi co PC):');
+      for (const u of phoneUrls()) console.log(`             ${u}`);
+      console.log('           Ostrzeżenie o certyfikacie: "Zaawansowane" -> "Przejdź do strony".');
+      console.log(`           KOD PAROWANIA:  ${pair.code}`);
+      console.log('');
+    })
+    .on('error', (e) => console.error(`[Quest] ${e.code === 'EADDRINUSE' ? `Port ${cfg.phone.httpsPort} jest zajęty.` : e.message}`));
 }
 
 setInterval(() => { for (const res of clients) res.write(': ping\n\n'); }, 20000);

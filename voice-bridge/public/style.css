@@ -83,3 +83,6 @@ label.toggle { flex-direction: row; }
   .controls .toggle { font-size: 12px; }
   .mic { width: 72px; height: 72px; }
 }
+
+.paircode { font: 700 34px/1.2 ui-monospace, Consolas, monospace; letter-spacing: 6px; color: var(--accent); }
+.pairchip { margin-left: 8px; color: var(--accent); }

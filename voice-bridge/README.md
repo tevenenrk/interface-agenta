@@ -65,39 +65,68 @@ Przycisk **Nowy wątek** sprawia, że następne polecenie zaczyna od nowa.
 - **▶ Całość** czyta całą odpowiedź. Żeby przeczytać tylko fragment, **zaznacz go i kliknij 🔊 Zaznaczenie**.
 - Jeśli chcesz, żeby także odpowiedzi w VS Code miały blok `<voice>`, dopisz treść `voice-prompt.txt` do `CLAUDE.md` projektu.
 
-## Telefon / Meta Quest (krok 2)
+## Meta Quest: rozmowa z agentem na PC
 
-Przeglądarka daje dostęp do mikrofonu tylko przez **HTTPS** (albo na `localhost`), dlatego:
+Quest łączy się z mostkiem na PC przez Wi-Fi. Mowa jest nagrywana na Queście, Gemini zamienia ją na tekst,
+Claude Code na PC wykonuje polecenie, a odpowiedź czyta głos Gemini w goglach.
 
-1. Uruchom `scripts\make-cert.bat`. Utworzy certyfikat i włączy tryb `phone` w `config.json`.
-2. Zrestartuj `start.bat`. W oknie pojawi się adres `https://192.168.x.x:8766/?t=TOKEN`
-   (jest też w Ustawieniach panelu). Windows zapyta o zaporę: zezwól na **sieć prywatną**.
-3. Otwórz ten adres na telefonie lub w przeglądarce Questa (ta sama sieć Wi-Fi). Przy ostrzeżeniu o certyfikacie
-   wybierz *Zaawansowane → Przejdź dalej*.
-4. Na urządzeniu, które ma mówić, zaznacz **Czytaj tutaj**, a na PC je odznacz.
+**Uruchomienie (PC):**
+1. Uruchom **`start-quest.bat`** zamiast `start.bat`. Przy pierwszym starcie mostek sam tworzy certyfikat HTTPS
+   (folder `certs\`). Przeglądarka daje dostęp do mikrofonu i WebXR tylko przez https.
+2. Windows zapyta o zaporę: zaznacz **sieć prywatną** i kliknij *Zezwól*.
+   Jeśli Quest nie może się połączyć, uruchom `scripts\open-firewall.bat`. Otworzy on port 8766 tylko dla sieci lokalnej.
+3. W oknie serwera zobaczysz adres, np. `https://192.168.1.23:8766`, i **6-cyfrowy kod parowania**.
+   Kod jest też w panelu na PC (🥽 w górnym pasku).
 
-Poza domem możesz użyć np. Tailscale albo Cloudflare Tunnel zamiast własnego certyfikatu.
+**Na Queście (raz):**
+1. Otwórz **Przeglądarkę** i wpisz adres `https://192.168.1.23:8766` (Twój adres z okna serwera).
+2. Pojawi się ostrzeżenie o certyfikacie. Kliknij *Zaawansowane → Przejdź do strony*: to Twój własny certyfikat z PC.
+3. Wpisz kod parowania na klawiaturze na ekranie, potem **Dotknij, aby zacząć** i zezwól na mikrofon.
+4. Dodaj stronę do zakładek. Następnym razem wystarczy ją otworzyć, bez parowania.
 
-## API dla własnej aplikacji (np. WebXR na Meta Quest)
+**Rozmowa:**
+- **W oknie przeglądarki (2D):** przytrzymaj duży przycisk **🎤 Przytrzymaj i mów** (spustem albo szczypnięciem), mów, puść.
+- **W trybie MR (passthrough):** kliknij **🥽 Tryb MR**. Przed Tobą pojawi się panel z odpowiedzią, a otoczenie zostaje widoczne.
 
-Każde żądanie wymaga nagłówka `x-token: TOKEN` (albo `?t=TOKEN`). CORS jest włączony.
-
-| Metoda | Ścieżka | Opis |
+| Akcja w trybie MR | Kontroler | Dłonie |
 |---|---|---|
-| `POST` | `/api/voice` | Body: WAV (mono, 16 kHz zalecane). Gemini robi transkrypcję i wysyła ją do Claude'a. Zwraca `{text, sent}`. |
-| `POST` | `/api/stt` | Body: WAV. Zwraca `{text}` (tylko transkrypcja). |
-| `POST` | `/api/prompt` | `{"text": "...", "source": "voice"}`: polecenie dla Claude'a. |
-| `GET` | `/api/events` | Strumień SSE ze zdarzeniami `message`, `speak` (`{id, speak}`, czyli tekst do przeczytania), `status`, `busy`, `session`. |
-| `POST` | `/api/tts` | `{"text": "..."}`: zwraca `audio/wav` z głosem Gemini. |
-| `POST` | `/api/stop` | Przerywa pracę Claude'a. |
-| `GET` | `/api/state` | Stan, historia i ustawienia. |
+| Mów | przytrzymaj **spust** | przytrzymaj **szczypnięcie** |
+| Powtórz ostatnią odpowiedź | **A / X** | przycisk *↻ Powtórz* w trybie 2D |
+| Przerwij czytanie | **B / Y** | – |
+| Przestaw panel przed siebie | **grip** | – |
+| Przewijanie pełnej odpowiedzi | **gałka** góra/dół | – |
+| Wyjście z MR | wciśnij **gałkę** | przycisk Meta |
 
-Minimalna pętla w aplikacji XR:
-1. Nagrywasz mowę i wysyłasz ją na `/api/voice`.
-2. Nasłuchujesz zdarzenia `speak` w `/api/events`.
-3. Tekst ze zdarzenia wysyłasz na `/api/tts` i odtwarzasz otrzymany WAV.
+**Kto czyta na głos:** zawsze tylko jedno urządzenie. Quest po połączeniu przejmuje czytanie, a panel PC przestaje czytać.
+Przełączysz to przyciskiem *🔊 Czyta Quest* na Queście albo *Czytaj tutaj* na PC.
 
-Jeśli zawartość panelu wystarcza, możesz go też po prostu otworzyć w przeglądarce Questa.
+**Odpowiedzi z VS Code:** jeśli masz zainstalowany hook, to gdy pracujesz w VS Code, a Quest jest połączony,
+odpowiedzi Claude'a z VS Code też są czytane w goglach. Polecenia głosowe z Questa kontynuują kontekst tej sesji.
+
+Bez Wi-Fi możesz podłączyć Questa kablem USB w trybie deweloperskim i uruchomić
+`adb reverse tcp:8765 tcp:8765`. Wtedy na Queście działa zwykły `http://localhost:8765` bez certyfikatu i bez parowania
+(token w adresie: `http://localhost:8765/quest.html?t=TOKEN`).
+
+## Własna aplikacja WebXR
+
+Strona `public/quest.html` + `public/quest.js` to gotowy, działający przykład bez bibliotek: czysty WebGL2 i panel tekstowy.
+Do własnej aplikacji (np. three.js / A-Frame / Babylon) dołącz **`public/vb-client.js`**:
+
+```html
+<script src="https://IP-PC:8766/vb-client.js"></script>
+<script>
+  VB.setToken('TOKEN');                                      // albo: await VB.pair('123456')
+  const rec = new VB.Recorder();                             // mikrofon -> WAV 16 kHz
+  const speaker = new VB.Speaker();                          // głos Gemini (fallback: przeglądarka)
+  VB.connect({ claim: 'force', on: { speak: (d) => speaker.speak(d.speak) } });
+  // przytrzymanie przycisku:
+  async function down() { await rec.start(); }
+  async function up() { const wav = await rec.stop(); if (wav) await VB.post('/api/voice', null, wav); }
+</script>
+```
+
+Jeśli Twoja aplikacja jest hostowana pod innym adresem, wywołania idą bezpośrednio na `https://IP-PC:8766/api/...`.
+CORS jest włączony. Przy innym originie `VB.post` wymaga pełnych adresów, więc najprościej serwować aplikację z folderu `public/` mostka.
 
 ## Konfiguracja (`config.json`, tworzony przy pierwszym starcie)
 
@@ -114,4 +143,6 @@ Jeśli zawartość panelu wystarcza, możesz go też po prostu otworzyć w przeg
 - **Brak odpowiedzi z VS Code w panelu**: sprawdź, czy `install-hook.bat` się wykonał i czy przeładowałeś okno VS Code. Hook działa tylko dla Claude Code uruchomionego na tym PC (VS Code, terminal, Remote Control z claude.ai), a nie dla sesji w chmurze.
 - **Dźwięk nie gra**: kliknij raz w stronę, bo przeglądarki blokują autoodtwarzanie.
 - **Gemini HTTP 404 / model not found**: zaktualizuj nazwy modeli w `config.json`.
-- **Bezpieczeństwo**: token w adresie chroni API. Domyślnie serwer słucha tylko na `localhost`; tryb telefonu otwiera port 8766 w sieci lokalnej. Klucz Gemini jest zapisany w `config.json` na Twoim dysku.
+- **Quest nie łączy się z PC**: oba urządzenia muszą być w tej samej sieci Wi-Fi (sieć dla gości często blokuje ruch między urządzeniami). Uruchom `scripts\open-firewall.bat` i sprawdź, czy adres IP z okna serwera to adres karty Wi-Fi lub Ethernet, a nie adaptera wirtualnego (WSL, VPN).
+- **Na Queście nie działa mikrofon**: adres musi zaczynać się od `https://`, a w przeglądarce Questa trzeba zezwolić na mikrofon (ikona kłódki → Uprawnienia).
+- **Bezpieczeństwo**: API chroni token. Domyślnie serwer słucha tylko na `localhost`. Tryb Quest otwiera port 8766 w sieci lokalnej, a urządzenie dostaje token dopiero po wpisaniu kodu parowania; po 5 błędnych próbach kod się zmienia. Klucz Gemini jest zapisany w `config.json` na Twoim dysku.
