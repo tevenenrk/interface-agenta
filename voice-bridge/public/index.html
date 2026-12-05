@@ -1,0 +1,132 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#14161a">
+  <title>Voice Bridge — Claude × Gemini</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header>
+    <div class="brand"><span id="conn" class="dot" title="Połączenie z mostkiem"></span> Voice Bridge</div>
+    <div class="ctx" id="ctx" title="Kontekst, do którego trafi następne polecenie"></div>
+    <button id="btnSettings" class="icon" title="Ustawienia" aria-label="Ustawienia">⚙</button>
+  </header>
+
+  <main id="log" aria-live="polite">
+    <div id="empty" class="empty">
+      <h2>Jak to działa</h2>
+      <p><b>Mów</b> — przytrzymaj <kbd>Spacja</kbd> albo kliknij mikrofon. Gemini zamieni mowę na tekst, a Claude Code wykona polecenie w kontekście Twojej sesji.</p>
+      <p><b>Słuchaj</b> — odpowiedzi Claude’a (także te z VS Code, jeśli zainstalowałeś hook) zostaną przeczytane głosem Gemini.</p>
+      <p>Zaznacz dowolny fragment tekstu i naciśnij <b>🔊 Zaznaczenie</b>, żeby przeczytać tylko jego.</p>
+    </div>
+  </main>
+
+  <div id="statusbar"><span id="busy" hidden><span class="spinner"></span><span id="busyText">Claude pracuje…</span></span><span id="status"></span></div>
+
+  <footer>
+    <div class="row">
+      <textarea id="input" rows="1" placeholder="Napisz albo powiedz polecenie dla Claude Code…"></textarea>
+      <button id="btnSend" class="primary" title="Wyślij (Enter)">➤</button>
+    </div>
+    <div class="row controls">
+      <label class="toggle" title="To urządzenie czyta odpowiedzi na głos"><input type="checkbox" id="autoRead"> Czytaj tutaj</label>
+      <label class="toggle" title="Po rozpoznaniu mowy od razu wyślij do Claude'a"><input type="checkbox" id="autoSend"> Auto-wyślij</label>
+      <button id="btnSel" title="Przeczytaj zaznaczony tekst">🔊 Zaznaczenie</button>
+      <button id="btnHush" title="Przestań czytać">🔇</button>
+      <button id="btnStop" class="danger" title="Przerwij pracę Claude'a" disabled>■ Stop</button>
+      <button id="btnMic" class="mic" title="Mów (lub przytrzymaj Spację)" aria-label="Mikrofon"><span>🎤</span></button>
+    </div>
+  </footer>
+
+  <dialog id="settings">
+    <form method="dialog" id="settingsForm">
+      <h2>Ustawienia</h2>
+
+      <fieldset>
+        <legend>Gemini (głos)</legend>
+        <label>Klucz Gemini API <small id="keyHint"></small>
+          <input type="password" name="geminiApiKey" autocomplete="off" placeholder="wklej klucz z aistudio.google.com/apikey">
+        </label>
+        <div class="row"><button type="button" id="btnTestGemini">Test połączenia</button><span id="testResult" class="muted"></span></div>
+        <label>Głos
+          <select name="voiceName">
+            <option>Kore</option><option>Puck</option><option>Charon</option><option>Fenrir</option><option>Aoede</option>
+            <option>Leda</option><option>Orus</option><option>Zephyr</option><option>Callirrhoe</option><option>Autonoe</option>
+            <option>Enceladus</option><option>Iapetus</option><option>Umbriel</option><option>Algieba</option><option>Despina</option>
+            <option>Erinome</option><option>Algenib</option><option>Rasalgethi</option><option>Laomedeia</option><option>Achernar</option>
+            <option>Alnilam</option><option>Schedar</option><option>Gacrux</option><option>Pulcherrima</option><option>Achird</option>
+            <option>Zubenelgenubi</option><option>Vindemiatrix</option><option>Sadachbia</option><option>Sadaltager</option><option>Sulafat</option>
+          </select>
+        </label>
+        <label>Sposób mówienia (instrukcja dla TTS)
+          <input name="ttsStyle">
+        </label>
+        <div class="grid2">
+          <label>Mowa → tekst
+            <select name="sttEngine"><option value="gemini">Gemini</option><option value="browser">Przeglądarka (Chrome)</option></select>
+          </label>
+          <label>Tekst → mowa
+            <select name="ttsEngine"><option value="gemini">Gemini</option><option value="browser">Przeglądarka</option></select>
+          </label>
+        </div>
+      </fieldset>
+
+      <fieldset>
+        <legend>Co czytać na głos</legend>
+        <label>Tryb
+          <select name="speakMode">
+            <option value="auto">Auto: blok &lt;voice&gt; od Claude'a, a jeśli go brak — streszczenie Gemini</option>
+            <option value="tags">Tylko blok &lt;voice&gt; (bez niego: cały tekst bez kodu)</option>
+            <option value="summary">Zawsze streszczenie Gemini</option>
+            <option value="full">Cała odpowiedź (bez kodu i markdown)</option>
+          </select>
+        </label>
+        <label>Maks. zdań w streszczeniu <input type="number" name="maxSpokenSentences" min="1" max="20"></label>
+      </fieldset>
+
+      <fieldset>
+        <legend>Claude Code</legend>
+        <label>Kontekst poleceń głosowych
+          <select name="contextMode">
+            <option value="fork-latest">Odgałęzienie ostatniej sesji z VS Code (bezpieczne)</option>
+            <option value="same-session">Dokładnie ta sama sesja co w VS Code</option>
+            <option value="new">Osobna sesja głosowa w katalogu projektu</option>
+          </select>
+        </label>
+        <label>Katalog projektu (dla nowej sesji)
+          <input name="projectDir" placeholder="np. C:\Users\Ja\projekty\moj-projekt">
+        </label>
+        <div class="grid2">
+          <label>Uprawnienia
+            <select name="permissionMode">
+              <option value="default">default (tylko odczyt bez pytania)</option>
+              <option value="acceptEdits">acceptEdits (może edytować pliki)</option>
+              <option value="plan">plan (tylko planuje)</option>
+              <option value="bypassPermissions">bypassPermissions (wszystko — ostrożnie!)</option>
+            </select>
+          </label>
+          <label>Model (puste = domyślny)
+            <input name="claudeModel" placeholder="np. sonnet, opus">
+          </label>
+        </div>
+        <label class="toggle"><input type="checkbox" name="forwardHookMessages"> Przekazuj odpowiedzi z VS Code / Remote Control</label>
+        <p class="muted">Wykryty Claude Code: <code id="claudeCmd"></code></p>
+      </fieldset>
+
+      <fieldset id="phoneBox" hidden>
+        <legend>Telefon</legend>
+        <ul id="phoneUrls"></ul>
+      </fieldset>
+
+      <div class="row end">
+        <button value="cancel">Zamknij</button>
+        <button id="btnSave" value="default" class="primary">Zapisz</button>
+      </div>
+    </form>
+  </dialog>
+
+  <script src="app.js"></script>
+</body>
+</html>
